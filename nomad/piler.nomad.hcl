@@ -245,7 +245,7 @@ service {
         MYSQL_PASSWORD     = "REDACTED"
         PILER_HOSTNAME     = "localhost"
         RT                 = "1"
-        ADMIN_USER_PASSWORD_HASH = "REDACTED"
+        ADMIN_USER_PASSWORD_HASH = "REDCATED"
       }
 
       volume_mount {

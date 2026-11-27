@@ -30,18 +30,20 @@ The deployment consists of four application tasks running within a single Nomad 
 
 ### Deployment Design
 
-All four services run as separate tasks within the `piler-stack` Nomad group.
+The deployment runs MariaDB, Manticore Search, Memcached and Piler as four separate tasks within one `piler-stack` Nomad task group.
 
-They share the allocation network namespace in this standalone deployment and communicate through internal service endpoints resolved using Consul DNS.
+The services are separated because each has a distinct responsibility and operational requirement. MariaDB stores structured application data and email metadata; Manticore maintains the full-text search indexes; Memcached provides temporary application caching; and Piler handles SMTP ingestion and the web interface. Keeping them as separate tasks allows Nomad to manage their lifecycle, resource allocation and health independently while keeping them together in one deployment.
 
-This design provides:
+The tasks share the allocation network namespace in this standalone deployment. Internal communication uses Consul service discovery rather than hardcoded container IP addresses.
 
-- Separation of service responsibilities.
-- Centralized job management through Nomad.
-- Service discovery through Consul.
-- Health monitoring through Consul checks.
-- Persistent host storage for application data.
-- Simplified management of the standalone deployment.
+The deployment provides:
+
+- Centralized workload management through Nomad.
+- Service registration and health checks through Consul.
+- DNS-based internal service discovery.
+- Persistent host storage for application data and configuration.
+- Independent task management within a single Nomad job.
+- Recovery verification following an allocation restart.
 
 ### Service Discovery
 
@@ -92,14 +94,13 @@ The `nomad/` directory contains the deployment configuration, `docs/` contains s
 
 ## Reproducing the Deployment
 
-The files in this repository are examples for a Nomad client. Adapt the addresses, paths, and resource settings to your own environment before deploying. The sanitized host-volume configuration in `nomad/client-host-volumes.hcl` uses example paths and is not intended to be copied into a running client without preparation.
+The deployment was developed and tested using WSL2 Ubuntu. The paths and DNS settings below describe the lab environment. Adapt them to the Nomad client where you intend to run the job.
 
 ### 1. Clone the repository
 
 ```bash
 git clone https://github.com/<your-username>/<your-repository>.git
 cd piler
-```
 
 ### 2. Prepare the host-volume directories
 
