@@ -101,32 +101,43 @@ The deployment was developed and tested using WSL2 Ubuntu. The paths and DNS set
 ```bash
 git clone https://github.com/<your-username>/<your-repository>.git
 cd piler
+```
 
 ### 2. Prepare the host-volume directories
 
 Create the directories referenced by your Nomad client host-volume configuration. For the example paths used in `nomad/client-host-volumes.hcl`:
 
 ```bash
-sudo mkdir -p /opt/nomad-volumes/piler/{mariadb,manticore,store,etc,mysql-config,manticore-config-file}
+sudo mkdir -p /home/kwamzzy/piler-data/{mariadb,manticore,store,etc,mysql-config,manticore-config-file}
 ```
 
 Set ownership and permissions according to the Nomad client user, container requirements, and your security policy. Do not blindly apply broad permissions such as `chmod 777`.
 
 ### 3. Obtain and prepare the configuration files
 
-The host-volume configuration expects these configuration files/directories to be available on the Nomad client host:
+The repository includes supporting configuration files under `config/`:
 
-- **MariaDB configuration:** place the required MariaDB configuration file(s) in `/opt/nomad-volumes/piler/mysql-config/`. This directory is mounted read-only into the MariaDB task at `/etc/mysql/conf.d`.
-- **Manticore configuration:** prepare `manticore.conf` and place it at `/opt/nomad-volumes/piler/manticore-config-file/manticore.conf`. This file is mounted into the Manticore task at `/etc/manticoresearch/manticore.conf`.
+- `config/mariadb/piler.cnf` — MariaDB configuration.
+- `config/manticore/manticore.conf` — Manticore search configuration.
+- `config/piler-recipient-processing.conf` — Piler recipient-processing configuration.
 
-Use the configuration templates or instructions supplied by the upstream Piler project and the selected container images. Review and adapt them to the deployment, especially service connectivity, storage paths, permissions, and security. The project repository's `nomad/` directory contains the Nomad job and host-volume examples; it does not necessarily contain the upstream service configuration files themselves.
+Prepare the host configuration directories:
 
-The following data/configuration paths are also mounted by the job:
+```bash
+sudo mkdir -p /home/kwamzzy/piler-data/mysql-config
+sudo mkdir -p /home/kwamzzy/piler-data/manticore-config-file
+```
 
-- `/opt/nomad-volumes/piler/mariadb` — MariaDB data
-- `/opt/nomad-volumes/piler/manticore` — Manticore data/indexes
-- `/opt/nomad-volumes/piler/store` — Piler archive storage
-- `/opt/nomad-volumes/piler/etc` — Piler configuration persistence
+Copy the service configuration files to their corresponding host locations:
+
+```bash
+sudo cp config/mariadb/piler.cnf /home/kwamzzy/piler-data/mysql-config/
+sudo cp config/manticore/manticore.conf /home/kwamzzy/piler-data/manticore-config-file/
+```
+
+Ensure the files have appropriate ownership and permissions for their respective containers. The MariaDB configuration directory is mounted read-only, while the Manticore configuration file is provided through its dedicated host volume.
+
+Review `config/piler-recipient-processing.conf` and follow the corresponding application configuration instructions before enabling it.
 
 ### 4. Configure the Nomad client and Consul
 
@@ -156,6 +167,42 @@ nomad alloc status <allocation-id>
 ```
 
 Then verify Consul service registration and health, access the Piler web interface, and perform an ingestion/search test using a synthetic message.
+
+### Nomad Client Configuration and Persistent Host Volumes
+
+Nomad host volumes are configured on the client node using `nomad/client-host-volumes.hcl`. The configuration defines six host volumes used by the Piler deployment.
+
+| Nomad Host Volume | Host Path | Purpose |
+|---|---|---|
+| `piler-mariadb` | `/home/kwamzzy/piler-data/mariadb` | Persistent MariaDB database storage |
+| `piler-manticore` | `/home/kwamzzy/piler-data/manticore` | Persistent Manticore index data |
+| `piler-store` | `/home/kwamzzy/piler-data/store` | Archived email storage |
+| `piler-etc` | `/home/kwamzzy/piler-data/etc` | Piler application configuration |
+| `piler-mysql-config` | `/home/kwamzzy/piler-data/mysql-config` | MariaDB configuration files (read-only volume) |
+| `piler-manticore-config` | `/home/kwamzzy/piler-data/manticore-config-file/manticore.conf` | Manticore configuration file |
+
+The host directories and configuration files must exist on the Nomad client before the job is scheduled. These volumes allow the services to retain data and use host-managed configurations independently of their container lifecycle.
+
+#### Configuration References
+
+Sanitized configuration references are provided in the repository:
+
+- `config/mariadb/piler.cnf` – MariaDB performance and storage-related settings.
+- `config/manticore/manticore.conf` – Manticore real-time indexes, search fields, attributes and search daemon settings.
+- `config/piler-recipient-processing.conf` – Piler recipient address indexing configuration.
+
+The reference files document the configuration used in the lab. The live configurations are maintained on the Nomad client and mounted into their respective tasks.
+
+#### Preparing the Configuration on a Nomad Client
+
+1. Create the required host directories under `/home/kwamzzy/piler-data/`.
+2. Place the appropriate configuration files in the configuration directories.
+3. Configure the Nomad client host volumes in `nomad/client-host-volumes.hcl`.
+4. Ensure the paths match the host volume definitions referenced in `nomad/piler.nomad.hcl`.
+5. Start or restart the Nomad client so it loads the host volume configuration.
+6. Deploy the Piler job and verify that the allocated tasks are running.
+
+The deployment uses persistent host storage for database files, archived emails, search indexes and application configuration. Sensitive configuration files, private keys, certificates and database contents are not included in the repository.
 
 ## Deployment and Verification
 
@@ -201,9 +248,35 @@ The test verified:
 
 The final test email was archived and appeared in the administrator search results.
 
-The sender and subject were displayed correctly. The recipient column was blank for the final test, and the corresponding recipient association was not present in the database. This remains an issue to investigate.
+The final test search result displayed the sender, subject, and recipient address. Recipient address processing was enabled in the persistent Piler configuration (process_rcpt_to_addresses=1), and the final ingestion and search screenshots document the successful test.
 
 External mail-server delivery was not tested.
+
+### Recipient Address Indexing Fix
+
+The recipient column in the Piler search results was initially empty. This was
+resolved by enabling recipient address processing in the persistent Piler
+configuration (`/home/kwamzzy/piler-data/etc/piler.conf`):
+
+```ini
+process_rcpt_to_addresses=1
+syslog_recipients=0
+```
+
+A sanitized configuration reference is included in
+`config/piler-recipient-processing.conf`.
+
+To apply this change in the lab environment:
+
+1. Edit `/home/kwamzzy/piler-data/etc/piler.conf` on the Nomad client.
+2. Set `process_rcpt_to_addresses=1`.
+3. Keep `syslog_recipients=0`.
+4. Restart or redeploy the Piler Nomad job to reload the configuration.
+5. Send a test email and verify that the recipient is displayed in the search results.
+
+The live configuration is stored on the host and mounted into the Piler task.
+The repository contains a sanitized reference, not the complete live
+configuration.
 
 ## Screenshots and Evidence
 
